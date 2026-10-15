@@ -1,0 +1,76 @@
+# ==============================================================================
+# OpenLend Root .gitignore
+# Covers Foundry (smart contracts), Node/Express (backend), & React/Vite (frontend)
+# ==============================================================================
+
+# ── Dependencies ─────────────────────────────────────────────────────────────
+node_modules/
+.pnpm-store/
+contracts/lib/
+lib/
+
+# ── Environment & Secrets ─────────────────────────────────────────────────────
+# Ignore all environment variable files containing credentials/private keys
+.env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+# Allow committing template/example environment configs
+!.env.example
+
+# ── Foundry / Smart Contracts ─────────────────────────────────────────────────
+# Build artifacts, compilation cache, and deployment transaction logs
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+contracts/.gas-snapshot
+out/
+cache/
+broadcast/
+.gas-snapshot
+
+# ── Frontend & Vite ───────────────────────────────────────────────────────────
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+dist/
+dist-ssr/
+.vite/
+
+# ── Logs & Debugging ──────────────────────────────────────────────────────────
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── Databases & Local Storage ─────────────────────────────────────────────────
+# (Note: backend/prisma/migrations SHOULD be tracked by git, do not ignore it)
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+
+# ── Operating System Junk ─────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+
+# ── IDEs & Editors ────────────────────────────────────────────────────────────
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

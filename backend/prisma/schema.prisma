@@ -1,0 +1,69 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum LoanStatus {
+  OPEN
+  NEGOTIATING
+  FINALIZED       // Agreement signed, PDF hash anchored on-chain, funds transferred in-app
+  REPAID
+  DEFAULTED
+  CANCELLED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  password  String                           // Hashed password
+  balance   Float    @default(10000)         // In-app wallet balance in ₹ (default ₹10,000)
+  createdAt DateTime @default(now())
+
+  requestedLoans LoanRequest[] @relation("BorrowerLoans")
+  fundedLoans    LoanRequest[] @relation("LenderLoans")
+  negotiations   Negotiation[] @relation("LenderNegotiations")
+}
+
+model LoanRequest {
+  id           String     @id @default(uuid())
+  borrowerId   String
+  borrower     User       @relation("BorrowerLoans", fields: [borrowerId], references: [id])
+
+  amount       Float      // Principal loan amount in ₹
+  interestRate Float      // Annual percentage rate (APR %)
+  tenureDays   Int        // Duration of the loan in days
+  status       LoanStatus @default(OPEN)
+
+  // Populated after finalization
+  lenderId      String?
+  lender        User?    @relation("LenderLoans", fields: [lenderId], references: [id])
+  onChainLoanId Int?     @unique    // Numeric ID passed to the smart contract
+  pdfHash       String?             // SHA-256 hex string of the agreement PDF
+
+  negotiations Negotiation[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model Negotiation {
+  id            String      @id @default(uuid())
+  loanRequestId String
+  loanRequest   LoanRequest @relation(fields: [loanRequestId], references: [id])
+
+  lenderId String
+  lender   User   @relation("LenderNegotiations", fields: [lenderId], references: [id])
+
+  proposedInterestRate Float
+  proposedTenureDays   Int
+  isAcceptedByBorrower Boolean @default(false)
+
+  createdAt DateTime @default(now())
+}
