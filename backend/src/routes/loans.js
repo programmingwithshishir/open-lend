@@ -6,13 +6,22 @@ const router = Router();
 // POST /api/loans            — Create a new loan request
 router.post("/", loanController.createLoan);
 
-// GET  /api/loans            — List all OPEN loan requests
+// GET  /api/loans            — List all loan requests (filterable by ?status=)
 router.get("/", loanController.listLoans);
+
+// GET  /api/loans/:id        — Get a single loan by ID
+router.get("/:id", loanController.getLoanById);
 
 // POST /api/loans/:id/negotiate — Submit a counter-proposal
 router.post("/:id/negotiate", loanController.negotiate);
 
-// POST /api/loans/:id/finalize  — Generate PDF hash + mark LOCKED_ON_CHAIN
+// POST /api/loans/:id/finalize  — Accept an offer & finalize the loan
 router.post("/:id/finalize", loanController.finalizeLoan);
+
+// POST /api/loans/:id/repay     — Repay a finalized loan with interest
+router.post("/:id/repay", loanController.repayLoan);
+
+// GET  /api/loans/:id/agreement — Download the official loan agreement PDF
+router.get("/:id/agreement", loanController.downloadAgreementPdf);
 
 export default router;

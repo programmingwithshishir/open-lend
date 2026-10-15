@@ -1,3 +1,95 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center font-medium px-4 py-2.5 rounded-xl
+           bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98]
+           text-white shadow-lg shadow-indigo-600/25 border border-indigo-400/20
+           transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed
+           disabled:pointer-events-none;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center font-medium px-4 py-2.5 rounded-xl
+           bg-slate-800/90 hover:bg-slate-700/90 text-slate-200
+           border border-slate-700/70 hover:border-slate-600 active:scale-[0.98]
+           shadow-sm transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center font-medium px-3 py-2 rounded-xl
+           text-slate-400 hover:text-slate-200 hover:bg-slate-800/60
+           active:scale-[0.98] transition-all duration-150;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center font-medium px-4 py-2.5 rounded-xl
+           bg-rose-500/10 hover:bg-rose-500/20 text-rose-400
+           border border-rose-500/25 active:scale-[0.98] transition-all duration-200;
+  }
+
+  .btn-success {
+    @apply inline-flex items-center justify-center font-medium px-4 py-2.5 rounded-xl
+           bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400
+           border border-emerald-500/30 active:scale-[0.98] shadow-sm shadow-emerald-500/10
+           transition-all duration-200;
+  }
+
+  .card {
+    @apply bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6
+           backdrop-blur-xl shadow-xl shadow-black/25 transition-all duration-200;
+  }
+
+  .card-hover {
+    @apply hover:border-slate-700 hover:bg-slate-900/80 hover:shadow-2xl hover:shadow-indigo-950/20;
+  }
+
+  .input {
+    @apply bg-slate-900/80 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100
+           placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30
+           focus:border-indigo-500/80 transition-all duration-200 w-full;
+  }
+
+  .label {
+    @apply block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

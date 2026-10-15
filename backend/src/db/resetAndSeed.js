@@ -105,6 +105,28 @@ export async function resetAndSeedDatabase() {
   });
 
   // ── Loan 4: Nithin (FINALIZED, funded by Shishir) ──────────────────────────
+  let demoOnChainId = 1;
+  const contractAddress = process.env.CONTRACT_ADDRESS;
+  if (contractAddress) {
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const { localhost } = await import("viem/chains");
+      const { OPEN_LEND_ABI } = await import("../services/blockchainService.js");
+      const publicClient = createPublicClient({
+        chain: localhost,
+        transport: http(process.env.RPC_URL || "http://127.0.0.1:8545", { timeout: 2000 }),
+      });
+      const counter = await publicClient.readContract({
+        address: contractAddress,
+        abi: OPEN_LEND_ABI,
+        functionName: "agreementCounter",
+      });
+      demoOnChainId = Number(counter) + 1;
+    } catch {
+      demoOnChainId = 1;
+    }
+  }
+
   const loan4 = await prisma.loanRequest.create({
     data: {
       borrowerId: nithin.id,
@@ -114,7 +136,7 @@ export async function resetAndSeedDatabase() {
       tenureDays: 21,
       purpose: "IoT & Robotics Hardware Project Prototype",
       status: "FINALIZED",
-      onChainLoanId: 1,
+      onChainLoanId: demoOnChainId,
     },
   });
 
@@ -136,7 +158,7 @@ export async function resetAndSeedDatabase() {
     lender: shishir,
     agreedInterestRate: 9.5,
     agreedTenureDays: 21,
-    onChainLoanId: 1,
+    onChainLoanId: demoOnChainId,
   });
 
   // Update loan record with PDF info
@@ -149,13 +171,13 @@ export async function resetAndSeedDatabase() {
   });
 
   // If Anvil is running and CONTRACT_ADDRESS is set, attempt on-chain anchor
-  await anchorAgreementOnChain(1, pdfHash);
+  await anchorAgreementOnChain(demoOnChainId, pdfHash);
 
   console.log(`[DB] Database reset & seeded successfully.`);
   console.log(`     - Lender:   Shishir (${shishir.email}) [Balance: ₹${shishir.balance}]`);
   console.log(`     - Borrower: Sumit   (${sumit.email})   [Balance: ₹${sumit.balance}]`);
   console.log(`     - Borrower: Nithin  (${nithin.email})  [Balance: ₹${nithin.balance}]`);
-  console.log(`     - Finalized Demo Loan #1: PDF hash = ${pdfHash}\n`);
+  console.log(`     - Finalized Demo Loan #${demoOnChainId}: PDF hash = ${pdfHash}\n`);
 
   return { shishir, sumit, nithin };
 }
