@@ -1,0 +1,16 @@
+# Frontend specific .gitignore
+node_modules/
+dist/
+dist-ssr/
+.vite/
+
+# Environment
+.env
+.env.*
+.env.local
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*

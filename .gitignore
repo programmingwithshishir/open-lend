@@ -20,6 +20,12 @@ lib/
 # Allow committing template/example environment configs
 !.env.example
 
+# ── Storage & Generated PDF Documents ─────────────────────────────────────────
+backend/storage/agreements/*.pdf
+backend/storage/**/*.pdf
+storage/**/*.pdf
+!backend/storage/agreements/.gitkeep
+
 # ── Foundry / Smart Contracts ─────────────────────────────────────────────────
 # Build artifacts, compilation cache, and deployment transaction logs
 contracts/out/
@@ -46,6 +52,11 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# ── Testing & Coverage ────────────────────────────────────────────────────────
+coverage/
+*.lcov
+.nyc_output/
 
 # ── Databases & Local Storage ─────────────────────────────────────────────────
 # (Note: backend/prisma/migrations SHOULD be tracked by git, do not ignore it)
