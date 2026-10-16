@@ -4,7 +4,8 @@ import cors from "cors";
 
 import loanRoutes from "./routes/loans.js";
 import userRoutes from "./routes/users.js";
-import { isChainReachable } from "./services/blockchainService.js";
+import { isChainReachable, ensureContractDeployed } from "./services/blockchainService.js";
+import { cleanupOutdatedAgreements } from "./services/pdfService.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -34,6 +35,21 @@ app.get("/api/system-status", async (_req, res) => {
 });
 
 // ── Start ──────────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`OpenLend backend listening on http://localhost:${PORT}`);
+
+  try {
+    // Clean up any outdated or orphaned agreements from storage
+    console.log("[Startup] Checking storage for outdated agreements...");
+    await cleanupOutdatedAgreements();
+
+    // Verify blockchain availability & auto-deploy if needed
+    const contractAddr = await ensureContractDeployed();
+    if (contractAddr) {
+      console.log(`[Startup] Smart contract active on-chain at ${contractAddr}`);
+    }
+  } catch (err) {
+    console.error("[Startup] Housekeeping error:", err.message);
+  }
 });
+

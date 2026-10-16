@@ -36,13 +36,19 @@ export default function Verify() {
 
   useEffect(() => {
     const urlLoanId = searchParams.get('loanId');
-    if (urlLoanId) setLoanId(urlLoanId);
+    if (urlLoanId) {
+      setLoanId(urlLoanId);
+    }
 
     // Fetch a finalized loan to offer as quick sample
     fetchLoans('FINALIZED')
       .then((loans) => {
         if (loans && loans.length > 0) {
           setSampleLoan(loans[0]);
+          // Automatically sync the input box to the available sample loan ID
+          if (!urlLoanId && loans[0].onChainLoanId) {
+            setLoanId(String(loans[0].onChainLoanId));
+          }
         }
       })
       .catch(() => {});
@@ -76,6 +82,16 @@ export default function Verify() {
         transport: http('http://127.0.0.1:8545', { timeout: 3000 }),
       });
 
+      // Verify contract bytecode exists at target address
+      const bytecode = await client.getBytecode({ address: CONTRACT_ADDRESS }).catch(() => null);
+      if (!bytecode || bytecode === '0x') {
+        setError(
+          `No contract is deployed at ${CONTRACT_ADDRESS} on your local Anvil blockchain (returned 0x). If you recently restarted Anvil, please deploy the contract with "forge script script/DeployOpenLend.s.sol" or click "Reset Demo Database" in the top Demo Personas menu.`
+        );
+        setLoading(false);
+        return;
+      }
+
       const numericId = BigInt(loanId);
 
       const [verified, storedHash] = await Promise.all([
@@ -105,11 +121,15 @@ export default function Verify() {
       });
     } catch (err) {
       console.error(err);
-      setError(
-        err.message?.includes('fetch')
-          ? 'Cannot reach local Anvil node at http://127.0.0.1:8545. Please ensure Anvil is running.'
-          : err.message || 'Verification failed.'
-      );
+      if (err.message?.includes('returned no data') || err.message?.includes('0x')) {
+        setError(
+          `The address ${CONTRACT_ADDRESS} is not a deployed contract on this Anvil session. Please deploy the contract using "forge script" or click "Reset Demo Database" in the top Demo Personas menu.`
+        );
+      } else if (err.message?.includes('fetch') || err.message?.includes('failed to fetch')) {
+        setError('Cannot reach local Anvil node at http://127.0.0.1:8545. Please ensure Anvil is running.');
+      } else {
+        setError(err.message || 'Verification failed.');
+      }
     } finally {
       setLoading(false);
     }
@@ -153,10 +173,15 @@ export default function Verify() {
             <a
               href={getAgreementDownloadUrl(sampleLoan.id)}
               download
+              onClick={() => {
+                if (sampleLoan.onChainLoanId) {
+                  setLoanId(String(sampleLoan.onChainLoanId));
+                }
+              }}
               className="btn-secondary text-[11px] py-1.5 px-3 flex items-center gap-1.5 self-start sm:self-auto shrink-0 text-indigo-300 border-indigo-500/30"
             >
               <Download className="w-3.5 h-3.5" />
-              Download Sample PDF
+              Download Sample PDF (Loan #{sampleLoan.onChainLoanId})
             </a>
           </div>
         )}

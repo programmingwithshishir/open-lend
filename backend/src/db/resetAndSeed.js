@@ -1,5 +1,5 @@
 import prisma from "./prisma.js";
-import { generateAndHashPdf } from "../services/pdfService.js";
+import { generateAndHashPdf, cleanupOutdatedAgreements } from "../services/pdfService.js";
 import { anchorAgreementOnChain } from "../services/blockchainService.js";
 
 /**
@@ -172,6 +172,9 @@ export async function resetAndSeedDatabase() {
 
   // If Anvil is running and CONTRACT_ADDRESS is set, attempt on-chain anchor
   await anchorAgreementOnChain(demoOnChainId, pdfHash);
+
+  // Synchronize storage directory and purge any outdated agreement PDFs from prior seeds
+  await cleanupOutdatedAgreements();
 
   console.log(`[DB] Database reset & seeded successfully.`);
   console.log(`     - Lender:   Shishir (${shishir.email}) [Balance: ₹${shishir.balance}]`);

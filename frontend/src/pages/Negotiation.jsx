@@ -74,7 +74,7 @@ export default function Negotiation() {
       if (data) {
         setOfferForm({
           proposedInterestRate: String(data.interestRate),
-          tenureDays: String(data.tenureDays),
+          proposedTenureDays: String(data.tenureDays),
         });
       }
     } catch (err) {

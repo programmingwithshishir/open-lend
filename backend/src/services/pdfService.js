@@ -216,3 +216,74 @@ export function getAgreementPath(filenameOrId) {
   const fullPath = path.join(STORAGE_DIR, filename);
   return fs.existsSync(fullPath) ? fullPath : null;
 }
+
+/**
+ * Synchronizes the agreements storage directory with active loans in the database.
+ * Deletes any outdated, orphaned, or unreferenced agreement PDFs.
+ * Always preserves '.gitkeep'.
+ *
+ * @returns {Promise<{ removed: string[], retained: string[] }>}
+ */
+export async function cleanupOutdatedAgreements() {
+  if (!fs.existsSync(STORAGE_DIR)) {
+    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+    return { removed: [], retained: [] };
+  }
+
+  try {
+    const { default: prisma } = await import("../db/prisma.js");
+
+    // Fetch all active loans from the database
+    const allLoans = await prisma.loanRequest.findMany({
+      select: {
+        id: true,
+        pdfPath: true,
+      },
+    });
+
+    // Build set of all recognized agreement filenames
+    const validFilenames = new Set();
+    for (const loan of allLoans) {
+      if (loan.pdfPath) {
+        validFilenames.add(path.basename(loan.pdfPath));
+      }
+      validFilenames.add(`agreement_${loan.id}.pdf`);
+    }
+
+    const filesInDir = fs.readdirSync(STORAGE_DIR);
+    const removed = [];
+    const retained = [];
+
+    for (const file of filesInDir) {
+      // Preserve .gitkeep
+      if (file === ".gitkeep") {
+        continue;
+      }
+
+      // If the file does not belong to any active loan in the database, delete it
+      if (!validFilenames.has(file)) {
+        const filePath = path.join(STORAGE_DIR, file);
+        try {
+          fs.unlinkSync(filePath);
+          removed.push(file);
+        } catch (unlinkErr) {
+          console.error(`[Storage] Failed to remove outdated agreement file ${file}:`, unlinkErr.message);
+        }
+      } else {
+        retained.push(file);
+      }
+    }
+
+    if (removed.length > 0) {
+      console.log(`[Storage] Cleaned up ${removed.length} outdated agreement file(s):`);
+      removed.forEach((f) => console.log(`  - Deleted: ${f}`));
+    }
+    console.log(`[Storage] Storage sync complete: ${retained.length} valid agreement(s) retained.`);
+
+    return { removed, retained };
+  } catch (err) {
+    console.error("[Storage] Error during agreements cleanup:", err.message);
+    return { removed: [], retained: [] };
+  }
+}
+
