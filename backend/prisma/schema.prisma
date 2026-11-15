@@ -24,7 +24,7 @@ model User {
   email         String   @unique
   name          String
   password      String                           // Hashed password
-  role          String   @default("USER")        // USER | ADMIN
+  role          String   @default("BORROWER")    // BORROWER | LENDER | ADMIN
   balance       Float    @default(10000)         // In-app wallet balance in INR (default 10,000)
   walletAddress String?  @unique                 // Optional Ethereum wallet address
   createdAt     DateTime @default(now())

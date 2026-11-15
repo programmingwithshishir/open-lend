@@ -17,10 +17,10 @@ async function request(endpoint, options = {}) {
 }
 
 // ── Auth & Users ───────────────────────────────────────────────────────────
-export const loginUser = (email, password) =>
+export const loginUser = (email, password, role) =>
   request('/users/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, role }),
   });
 
 export const registerUser = (data) =>

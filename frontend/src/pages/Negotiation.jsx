@@ -102,6 +102,10 @@ export default function Negotiation() {
       setSubmitError('Please sign in to make a counter-offer');
       return;
     }
+    if (user.role !== 'LENDER' && user.role !== 'ADMIN') {
+      setSubmitError('Access Denied: Only registered Lenders can propose counter-offers. Borrowers cannot fund loans.');
+      return;
+    }
     setSubmitError('');
     setSubmitting(true);
 
@@ -120,6 +124,11 @@ export default function Negotiation() {
   };
 
   const handleAcceptOffer = async (negotiation) => {
+    if (!user || user.id !== loan.borrowerId || (user.role !== 'BORROWER' && user.role !== 'ADMIN')) {
+      alert('Access Denied: Only the borrower who requested this loan can accept an offer.');
+      return;
+    }
+
     if (
       !confirm(
         `Accept this counter-offer of ${negotiation.proposedInterestRate}% APR for ${negotiation.proposedTenureDays} days?\n\nThis will:\n1. Disburse ${formatCurrency(loan.amount)} to your in-app wallet\n2. Generate a tamper-proof Loan Agreement PDF\n3. Permanently anchor its SHA-256 hash to the EVM blockchain.`
@@ -504,7 +513,7 @@ export default function Negotiation() {
 
         {/* Right Column: Make Counter-Offer or Context Card */}
         <div>
-          {isOpenOrNegotiating && user && !isBorrower ? (
+          {isOpenOrNegotiating && user && (user.role === 'LENDER' || user.role === 'ADMIN') && !isBorrower ? (
             <div className="card sticky top-24 space-y-4 border-indigo-500/30">
               <div className="pb-3 border-b border-slate-800">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -589,6 +598,19 @@ export default function Negotiation() {
                   )}
                 </button>
               </form>
+            </div>
+          ) : isOpenOrNegotiating && user && user.role === 'BORROWER' && !isBorrower ? (
+            <div className="card space-y-3 border-indigo-500/20 bg-slate-900/50">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <UserIcon className="w-4 h-4 text-indigo-400" />
+                <span>Borrower Portal</span>
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                You are currently signed in as a <strong className="text-indigo-300">Borrower</strong>. Submitting lender counter-offers and deploying capital is available only to <strong className="text-amber-300">Lenders</strong>.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                To fund this microloan, switch to a Lender account.
+              </p>
             </div>
           ) : isBorrower && isOpenOrNegotiating ? (
             <div className="card space-y-3">

@@ -35,6 +35,10 @@ export default function CreateLoanModal({ isOpen, onClose, onCreated }) {
       setError('Please sign in first to create a loan request');
       return;
     }
+    if (user.role !== 'BORROWER' && user.role !== 'ADMIN') {
+      setError(`Access Denied: Only registered Borrowers can post loan requests. Your current role is "${user.role}". Please switch to a Borrower account.`);
+      return;
+    }
     setError('');
     setLoading(true);
 
@@ -81,6 +85,18 @@ export default function CreateLoanModal({ isOpen, onClose, onCreated }) {
             Publish your loan terms to peer lenders on the marketplace.
           </p>
         </div>
+
+        {user?.role === 'LENDER' && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-start gap-2">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <div>
+              <p className="font-semibold">Logged in as a Lender</p>
+              <p className="text-slate-400 mt-0.5">
+                Lenders provide funding and cannot request microloans. To create a loan request, switch to a Borrower account.
+              </p>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Amount Field */}

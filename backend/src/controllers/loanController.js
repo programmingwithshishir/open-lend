@@ -33,6 +33,13 @@ export async function createLoan(req, res) {
       return res.status(404).json({ error: "Borrower not found" });
     }
 
+    // Role check: Only BORROWER (or ADMIN) can create loan requests
+    if (borrower.role !== "BORROWER" && borrower.role !== "ADMIN") {
+      return res.status(403).json({
+        error: `Access Denied: Only users with the BORROWER role can create loan requests. Your current role is ${borrower.role}.`,
+      });
+    }
+
     const loan = await prisma.loanRequest.create({
       data: {
         borrowerId,
@@ -161,6 +168,13 @@ export async function negotiate(req, res) {
       return res.status(404).json({ error: "Lender account not found" });
     }
 
+    // Role check: Only LENDER (or ADMIN) can propose counter-offers or fund loans
+    if (lender.role !== "LENDER" && lender.role !== "ADMIN") {
+      return res.status(403).json({
+        error: `Access Denied: Only users with the LENDER role can propose counter-offers or fund loans. Your current role is ${lender.role}.`,
+      });
+    }
+
     if (lender.balance < loan.amount) {
       return res.status(400).json({
         error: `Your wallet balance (₹${lender.balance.toLocaleString(
@@ -208,6 +222,10 @@ export async function finalizeLoan(req, res) {
       return res.status(400).json({ error: "negotiationId is required" });
     }
 
+    if (!borrowerId) {
+      return res.status(400).json({ error: "borrowerId is required to finalize loan" });
+    }
+
     const loan = await prisma.loanRequest.findUniqueOrThrow({
       where: { id },
       include: { borrower: true },
@@ -217,8 +235,12 @@ export async function finalizeLoan(req, res) {
       return res.status(400).json({ error: "This loan has already been finalized" });
     }
 
-    if (borrowerId && loan.borrowerId !== borrowerId) {
-      return res.status(403).json({ error: "Only the borrower can accept an offer" });
+    if (loan.borrowerId !== borrowerId) {
+      return res.status(403).json({ error: "Only the borrower who created this loan can accept an offer" });
+    }
+
+    if (loan.borrower.role !== "BORROWER" && loan.borrower.role !== "ADMIN") {
+      return res.status(403).json({ error: "Forbidden: Account is not a registered borrower" });
     }
 
     const negotiation = await prisma.negotiation.findUniqueOrThrow({
@@ -317,6 +339,10 @@ export async function repayLoan(req, res) {
     const { id } = req.params;
     const { borrowerId } = req.body;
 
+    if (!borrowerId) {
+      return res.status(400).json({ error: "borrowerId is required to repay loan" });
+    }
+
     const loan = await prisma.loanRequest.findUniqueOrThrow({
       where: { id },
       include: { borrower: true, lender: true },
@@ -328,8 +354,12 @@ export async function repayLoan(req, res) {
       });
     }
 
-    if (borrowerId && loan.borrowerId !== borrowerId) {
+    if (loan.borrowerId !== borrowerId) {
       return res.status(403).json({ error: "Only the borrower can repay this loan" });
+    }
+
+    if (loan.borrower.role !== "BORROWER" && loan.borrower.role !== "ADMIN") {
+      return res.status(403).json({ error: "Forbidden: Account is not a registered borrower" });
     }
 
     if (!loan.lenderId || !loan.lender) {

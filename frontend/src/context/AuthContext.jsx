@@ -17,8 +17,8 @@ export function AuthProvider({ children }) {
     }
   });
 
-  const login = useCallback(async (email, password) => {
-    const { user: userData } = await apiLogin(email, password);
+  const login = useCallback(async (email, password, role) => {
+    const { user: userData } = await apiLogin(email, password, role);
     setUser(userData);
     localStorage.setItem('openLendUser', JSON.stringify(userData));
     return userData;

@@ -24,6 +24,7 @@ import StatsCard from '../components/StatsCard';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import RepayModal from '../components/RepayModal';
+import CreateLoanModal from '../components/CreateLoanModal';
 
 const PRESET_TOPUPS = [1000, 5000, 10000];
 
@@ -31,7 +32,8 @@ export default function Dashboard() {
   const { user, refreshUser } = useAuth();
   const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('borrowed'); // 'borrowed' | 'funded' | 'negotiations'
+  const [activeTab, setActiveTab] = useState(() => (user?.role === 'LENDER' ? 'funded' : 'borrowed'));
+  const [showCreateLoan, setShowCreateLoan] = useState(false);
 
   // Balance Form State
   const [balanceForm, setBalanceForm] = useState({ amount: '', action: 'deposit' });
@@ -40,6 +42,14 @@ export default function Dashboard() {
 
   // Repayment Modal
   const [repayLoanTarget, setRepayLoanTarget] = useState(null);
+
+  useEffect(() => {
+    if (user?.role === 'LENDER') {
+      setActiveTab((prev) => (prev === 'borrowed' ? 'funded' : prev));
+    } else if (user?.role === 'BORROWER') {
+      setActiveTab((prev) => (prev === 'funded' || prev === 'negotiations' ? 'borrowed' : prev));
+    }
+  }, [user?.role]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -104,77 +114,173 @@ export default function Dashboard() {
   const userNegotiations = userData?.negotiations || [];
   const currentBalance = userData?.balance ?? user.balance;
 
+  // Borrower-specific metrics
+  const activeBorrowedCount = borrowedLoans.filter((l) => l.status === 'FINALIZED').length;
+  const totalBorrowedVolume = borrowedLoans
+    .filter((l) => l.status === 'FINALIZED' || l.status === 'REPAID')
+    .reduce((sum, l) => sum + (l.amount || 0), 0);
+
+  // Lender-specific metrics
+  const totalCapitalDeployed = fundedLoans.reduce((sum, l) => sum + (l.amount || 0), 0);
+
+  const portfolioTabs = user.role === 'BORROWER'
+    ? [{ id: 'borrowed', label: 'My Loan Requests', count: borrowedLoans.length }]
+    : user.role === 'LENDER'
+    ? [
+        { id: 'funded', label: 'Loans I Funded', count: fundedLoans.length },
+        { id: 'negotiations', label: 'My Submitted Offers', count: userNegotiations.length },
+      ]
+    : [
+        { id: 'borrowed', label: 'My Loan Requests', count: borrowedLoans.length },
+        { id: 'funded', label: 'Loans I Funded', count: fundedLoans.length },
+        { id: 'negotiations', label: 'My Submitted Offers', count: userNegotiations.length },
+      ];
+
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
-      {/* Top Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6 max-w-6xl mx-auto">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-              Financial Dashboard
-            </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              {user.role}
+            <h1 className="text-xl font-bold text-white tracking-tight">Dashboard</h1>
+            <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+              user.role === 'LENDER'
+                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+            }`}>
+              {user.role} Portal
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Welcome back, <span className="text-white font-semibold">{user.name}</span> ({user.email})
+          <p className="text-xs text-slate-500 mt-0.5">
+            {user.name} · {user.email}
           </p>
         </div>
 
-        <button
-          onClick={loadUser}
-          className="btn-secondary text-xs px-3.5 py-2 flex items-center gap-2 self-start sm:self-auto"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh Data</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {user.role === 'BORROWER' && (
+            <button
+              onClick={() => setShowCreateLoan(true)}
+              className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Request Microloan
+            </button>
+          )}
+
+          {user.role === 'LENDER' && (
+            <Link
+              to="/marketplace"
+              className="btn-primary text-xs px-3.5 py-2 flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Explore Opportunities
+            </Link>
+          )}
+
+          <button
+            onClick={loadUser}
+            className="btn-secondary text-xs px-3 py-2 flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh
+          </button>
+        </div>
       </div>
 
-      {/* Metrics Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatsCard
-          icon={Wallet}
-          label="In-App Wallet"
-          value={formatCurrency(currentBalance)}
-          color="indigo"
-          sub="Available for funding / loans"
-        />
-        <StatsCard
-          icon={TrendingDown}
-          label="Loans Borrowed"
-          value={borrowedLoans.length}
-          color="emerald"
-          sub={`${borrowedLoans.filter((l) => l.status === 'FINALIZED').length} active`}
-        />
-        <StatsCard
-          icon={TrendingUp}
-          label="Loans Funded"
-          value={fundedLoans.length}
-          color="amber"
-          sub="As verified peer lender"
-        />
-        <StatsCard
-          icon={Layers}
-          label="Counter-Offers"
-          value={userNegotiations.length}
-          color="sky"
-          sub="Submitted bids"
-        />
-      </div>
+      {/* Role-Specific Metrics Grid */}
+      {user.role === 'BORROWER' ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatsCard
+            icon={Wallet}
+            label="Wallet"
+            value={formatCurrency(currentBalance)}
+            color="indigo"
+          />
+          <StatsCard
+            icon={TrendingDown}
+            label="Loan Requests"
+            value={borrowedLoans.length}
+            color="sky"
+          />
+          <StatsCard
+            icon={Layers}
+            label="Total Received"
+            value={formatCurrency(totalBorrowedVolume)}
+            color="emerald"
+          />
+          <StatsCard
+            icon={Clock}
+            label="Active Loans"
+            value={activeBorrowedCount}
+            color="amber"
+          />
+        </div>
+      ) : user.role === 'LENDER' ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatsCard
+            icon={Wallet}
+            label="Wallet"
+            value={formatCurrency(currentBalance)}
+            color="indigo"
+          />
+          <StatsCard
+            icon={TrendingUp}
+            label="Loans Funded"
+            value={fundedLoans.length}
+            color="emerald"
+          />
+          <StatsCard
+            icon={Layers}
+            label="Capital Deployed"
+            value={formatCurrency(totalCapitalDeployed)}
+            color="amber"
+          />
+          <StatsCard
+            icon={Clock}
+            label="Active Offers"
+            value={userNegotiations.length}
+            color="sky"
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatsCard
+            icon={Wallet}
+            label="Wallet"
+            value={formatCurrency(currentBalance)}
+            color="indigo"
+          />
+          <StatsCard
+            icon={TrendingDown}
+            label="Borrowed"
+            value={borrowedLoans.length}
+            color="emerald"
+          />
+          <StatsCard
+            icon={TrendingUp}
+            label="Funded"
+            value={fundedLoans.length}
+            color="amber"
+          />
+          <StatsCard
+            icon={Layers}
+            label="Offers"
+            value={userNegotiations.length}
+            color="sky"
+          />
+        </div>
+      )}
 
       {/* Wallet Management Section */}
-      <div className="card p-6 sm:p-7 bg-gradient-to-br from-slate-900/90 via-slate-900 to-slate-950 border-slate-800">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bg-slate-900/50 border border-slate-800/80 rounded-xl p-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-                <Wallet className="w-4 h-4" />
-              </span>
-              <h2 className="text-lg font-bold text-white">Manage In-App Wallet</h2>
+            <div className="flex items-center gap-2 mb-1">
+              <Wallet className="w-4 h-4 text-indigo-400" />
+              <h2 className="text-sm font-semibold text-white">Manage Wallet</h2>
             </div>
-            <p className="text-xs text-slate-400 mt-1 max-w-md">
-              Top up dummy ₹ balance to fund loans, or withdraw earnings. No real crypto or banking required.
+            <p className="text-xs text-slate-500">
+              Top up dummy balance to fund loans, or withdraw earnings.
             </p>
           </div>
 
@@ -246,11 +352,7 @@ export default function Dashboard() {
       {/* Tabs for Portfolio Sections */}
       <div className="space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-          {[
-            { id: 'borrowed', label: 'My Loan Requests', count: borrowedLoans.length },
-            { id: 'funded', label: 'Loans I Funded', count: fundedLoans.length },
-            { id: 'negotiations', label: 'My Submitted Offers', count: userNegotiations.length },
-          ].map((tab) => (
+          {portfolioTabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
@@ -541,6 +643,16 @@ export default function Dashboard() {
           }}
         />
       )}
+
+      {/* Create Loan Modal for Borrowers */}
+      <CreateLoanModal
+        isOpen={showCreateLoan}
+        onClose={() => setShowCreateLoan(false)}
+        onCreated={async () => {
+          await refreshUser();
+          await loadUser();
+        }}
+      />
     </div>
   );
 }

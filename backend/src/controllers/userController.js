@@ -77,7 +77,7 @@ export async function getUserById(req, res) {
 // ── POST /api/users/login ──────────────────────────────────────────────────
 export async function login(req, res) {
   try {
-    const { email, password } = req.body;
+    const { email, password, role } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email is required" });
     }
@@ -88,6 +88,18 @@ export async function login(req, res) {
 
     if (!user) {
       return res.status(404).json({ error: "No account found with this email" });
+    }
+
+    // Role-based login verification:
+    // If the client requested login under a specific role, ensure the account matches that role
+    if (role && role.trim()) {
+      const requestedRole = role.toUpperCase().trim();
+      const userRole = user.role.toUpperCase().trim();
+      if (userRole !== requestedRole && userRole !== "ADMIN") {
+        return res.status(403).json({
+          error: `Role mismatch: Account for ${user.email} is registered as a ${user.role}, not a ${requestedRole}. Please switch your sign-in role.`,
+        });
+      }
     }
 
     // In demo environment, check password or accept demo pass
@@ -115,10 +127,18 @@ export async function login(req, res) {
 // ── POST /api/users/register ───────────────────────────────────────────────
 export async function register(req, res) {
   try {
-    const { name, email, password, role = "USER", walletAddress } = req.body;
+    const { name, email, password, role = "BORROWER", walletAddress } = req.body;
 
     if (!name || !email) {
       return res.status(400).json({ error: "Name and email are required" });
+    }
+
+    const validRoles = ["BORROWER", "LENDER", "ADMIN"];
+    const normalizedRole = (role || "BORROWER").toUpperCase().trim();
+    if (!validRoles.includes(normalizedRole)) {
+      return res.status(400).json({
+        error: `Invalid role "${role}". Allowed roles are: BORROWER, LENDER`,
+      });
     }
 
     const existing = await prisma.user.findUnique({
@@ -131,10 +151,10 @@ export async function register(req, res) {
 
     const user = await prisma.user.create({
       data: {
-        name,
+        name: name.trim(),
         email: email.toLowerCase().trim(),
         password: password || "password123",
-        role: role.toUpperCase(),
+        role: normalizedRole,
         balance: 10000.0,
         walletAddress: walletAddress ? walletAddress.toLowerCase().trim() : null,
       },

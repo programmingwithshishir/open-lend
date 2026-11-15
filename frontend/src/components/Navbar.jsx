@@ -8,8 +8,6 @@ import {
   Menu,
   X,
   Wallet,
-  Sparkles,
-  ArrowUpRight,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import AuthModal from './AuthModal';
@@ -39,17 +37,12 @@ export default function Navbar() {
             {/* Logo */}
             <div className="flex items-center gap-6">
               <Link to="/marketplace" className="flex items-center gap-2 group">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-400 flex items-center justify-center shadow-md shadow-indigo-600/30 group-hover:scale-105 transition-transform">
-                  <span className="font-bold text-white text-base">O</span>
+                <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center group-hover:bg-indigo-500 transition-colors">
+                  <span className="font-bold text-white text-sm">O</span>
                 </div>
-                <div>
-                  <span className="text-lg font-bold tracking-tight text-white">
-                    Open<span className="text-indigo-400">Lend</span>
-                  </span>
-                  <span className="hidden sm:inline-block ml-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-400/90 bg-indigo-500/10 border border-indigo-500/20 px-1.5 py-0.5 rounded-md">
-                    P2P Notary
-                  </span>
-                </div>
+                <span className="text-sm font-bold tracking-tight text-white">
+                  Open<span className="text-indigo-400">Lend</span>
+                </span>
               </Link>
 
               {/* Desktop Nav Links */}
@@ -95,14 +88,22 @@ export default function Navbar() {
 
                   {/* User Profile */}
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-300">
+                    <div className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold ${
+                      user.role === 'LENDER'
+                        ? 'bg-amber-600/20 border-amber-500/40 text-amber-300'
+                        : 'bg-indigo-600/20 border-indigo-500/40 text-indigo-300'
+                    }`}>
                       {user.name?.charAt(0)?.toUpperCase() || 'U'}
                     </div>
                     <div className="text-left text-xs leading-tight">
                       <p className="font-semibold text-slate-200">{user.name}</p>
-                      <p className="text-[10px] text-slate-500 font-mono truncate max-w-[100px]">
+                      <span className={`inline-block px-1.5 py-0.5 mt-0.5 rounded text-[10px] font-semibold tracking-wide uppercase ${
+                        user.role === 'LENDER'
+                          ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                          : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                      }`}>
                         {user.role}
-                      </p>
+                      </span>
                     </div>
                     <button
                       onClick={logout}
@@ -170,7 +171,16 @@ export default function Navbar() {
                   <div className="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-slate-800">
                     <div>
                       <p className="text-sm font-semibold text-slate-200">{user.name}</p>
-                      <p className="text-xs text-slate-500">{user.email}</p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-xs text-slate-500">{user.email}</span>
+                        <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold uppercase ${
+                          user.role === 'LENDER'
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : 'bg-indigo-500/15 text-indigo-300'
+                        }`}>
+                          {user.role}
+                        </span>
+                      </div>
                     </div>
                     <span className="text-sm font-bold text-indigo-300 font-mono">
                       {formatCurrency(user.balance)}

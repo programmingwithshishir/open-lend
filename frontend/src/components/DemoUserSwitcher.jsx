@@ -4,9 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import { resetDatabase } from '../services/api';
 
 const DEMO_USERS = [
-  { name: 'Shishir', email: 'shishir@openlend.com', role: 'Lender', tag: '₹46,000' },
-  { name: 'Sumit', email: 'sumit@openlend.com', role: 'Borrower', tag: '₹10,000' },
-  { name: 'Nithin', email: 'nithin@openlend.com', role: 'Borrower', tag: '₹14,000' },
+  { name: 'Shishir', email: 'shishir@openlend.com', role: 'LENDER', displayRole: 'Lender', tag: '₹46,000' },
+  { name: 'Sumit', email: 'sumit@openlend.com', role: 'BORROWER', displayRole: 'Borrower', tag: '₹10,000' },
+  { name: 'Nithin', email: 'nithin@openlend.com', role: 'BORROWER', displayRole: 'Borrower', tag: '₹14,000' },
 ];
 
 export default function DemoUserSwitcher({ onSwitched }) {
@@ -16,7 +16,7 @@ export default function DemoUserSwitcher({ onSwitched }) {
 
   const handleSwitch = async (demo) => {
     try {
-      await login(demo.email, 'password123');
+      await login(demo.email, 'password123', demo.role);
       setOpen(false);
       onSwitched?.();
     } catch (err) {
@@ -31,8 +31,8 @@ export default function DemoUserSwitcher({ onSwitched }) {
     setResetting(true);
     try {
       await resetDatabase();
-      // Auto login as Shishir
-      await login('shishir@openlend.com', 'password123');
+      // Auto login as Shishir (Lender)
+      await login('shishir@openlend.com', 'password123', 'LENDER');
       window.location.reload();
     } catch (err) {
       alert(`Failed to reset: ${err.message}`);
@@ -79,7 +79,7 @@ export default function DemoUserSwitcher({ onSwitched }) {
                       <p className="font-semibold flex items-center gap-1.5">
                         {demo.name}
                         <span className="text-[10px] font-normal text-slate-500">
-                          ({demo.role})
+                          ({demo.displayRole})
                         </span>
                       </p>
                       <p className="text-[10px] text-slate-400">{demo.email}</p>
