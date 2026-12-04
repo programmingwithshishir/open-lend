@@ -19,25 +19,44 @@ enum LoanStatus {
   CANCELLED
 }
 
+enum NegotiationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum WalletTransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  DISBURSEMENT
+  REPAYMENT
+}
+
 model User {
-  id            String   @id @default(uuid())
-  email         String   @unique
+  id            String    @id @default(uuid())
+  email         String    @unique
   name          String
   password      String                           // Hashed password
-  role          String   @default("BORROWER")    // BORROWER | LENDER | ADMIN
-  balance       Float    @default(10000)         // In-app wallet balance in INR (default 10,000)
-  walletAddress String?  @unique                 // Optional Ethereum wallet address
-  createdAt     DateTime @default(now())
+  role          String    @default("BORROWER")    // BORROWER | LENDER | ADMIN
+  balance       Float     @default(10000)         // In-app wallet balance in INR (default 10,000)
+  walletAddress String?   @unique                 // Optional Ethereum wallet address
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
 
-  requestedLoans LoanRequest[] @relation("BorrowerLoans")
-  fundedLoans    LoanRequest[] @relation("LenderLoans")
-  negotiations   Negotiation[] @relation("LenderNegotiations")
+  requestedLoans     LoanRequest[]        @relation("BorrowerLoans")
+  fundedLoans        LoanRequest[]        @relation("LenderLoans")
+  negotiations       Negotiation[]        @relation("LenderNegotiations")
+  walletTransactions WalletTransaction[]
+  behaviorEvents     UserBehaviorEvent[]
+  creditScore        CreditScore?
+  creditScoreHistory CreditScoreHistory[]
 }
 
 model LoanRequest {
   id           String     @id @default(uuid())
   borrowerId   String
-  borrower     User       @relation("BorrowerLoans", fields: [borrowerId], references: [id])
+  borrower     User       @relation("BorrowerLoans", fields: [borrowerId], references: [id], onDelete: Cascade)
 
   amount       Float      // Principal loan amount in INR
   interestRate Float      // Annual percentage rate (APR %)
@@ -45,29 +64,98 @@ model LoanRequest {
   purpose      String?    // Purpose / reason for the loan
   status       LoanStatus @default(OPEN)
 
-  // Populated after finalization
+  // Populated after finalization / lifecycle transitions
   lenderId      String?
-  lender        User?    @relation("LenderLoans", fields: [lenderId], references: [id])
-  onChainLoanId Int?     @unique    // Numeric ID passed to the smart contract
-  pdfHash       String?             // SHA-256 hex string of the agreement PDF
-  pdfPath       String?             // Path to the saved PDF agreement file
+  lender        User?     @relation("LenderLoans", fields: [lenderId], references: [id], onDelete: SetNull)
+  onChainLoanId Int?      @unique    // Numeric ID passed to the smart contract
+  pdfHash       String?              // SHA-256 hex string of the agreement PDF
+  pdfPath       String?              // Path to the saved PDF agreement file
 
-  negotiations Negotiation[]
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  finalizedAt   DateTime?
+  dueDate       DateTime?
+  repaidAt      DateTime?
+  defaultedAt   DateTime?
+  cancelledAt   DateTime?
+
+  negotiations       Negotiation[]
+  walletTransactions WalletTransaction[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([borrowerId, status])
 }
 
 model Negotiation {
   id            String      @id @default(uuid())
   loanRequestId String
-  loanRequest   LoanRequest @relation(fields: [loanRequestId], references: [id])
+  loanRequest   LoanRequest @relation(fields: [loanRequestId], references: [id], onDelete: Cascade)
 
   lenderId String
-  lender   User   @relation("LenderNegotiations", fields: [lenderId], references: [id])
+  lender   User   @relation("LenderNegotiations", fields: [lenderId], references: [id], onDelete: Cascade)
 
   proposedInterestRate Float
   proposedTenureDays   Int
-  isAcceptedByBorrower Boolean @default(false)
+  isAcceptedByBorrower Boolean           @default(false)
+  status               NegotiationStatus @default(PENDING)
+  respondedAt          DateTime?
 
   createdAt DateTime @default(now())
+
+  @@index([loanRequestId])
+}
+
+model WalletTransaction {
+  id            String                @id @default(uuid())
+  userId        String
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  loanRequestId String?
+  loanRequest   LoanRequest?          @relation(fields: [loanRequestId], references: [id], onDelete: SetNull)
+  type          WalletTransactionType
+  amount        Float
+  balanceBefore Float
+  balanceAfter  Float
+  note          String?
+  createdAt     DateTime              @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model UserBehaviorEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventType String   // LOGIN | LOAN_CREATED | LOAN_CANCELLED | OFFER_ACCEPTED | OFFER_REJECTED | LOAN_REPAID | LOAN_DEFAULTED
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, eventType, createdAt])
+}
+
+model CreditScore {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score              Int      // 300 - 900 virtual credit score
+  defaultProbability Float    // Calibrated PD in [0, 1]
+  riskTier           String   // EXCELLENT | GOOD | FAIR | RISKY | HIGH_RISK
+  confidence         String   // LOW (Cold Start) | MEDIUM | HIGH
+  topFactors         Json     // Array of { feature, label, impactPoints, direction, detail }
+  featureSnapshot    Json     // Full extracted behavioral feature vector
+  modelVersion       String   @default("lgbm-v1.0")
+  calculatedAt       DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model CreditScoreHistory {
+  id                 String   @id @default(uuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score              Int
+  defaultProbability Float
+  riskTier           String
+  triggerEvent       String   // INITIAL | LOAN_FINALIZED | LOAN_REPAID | LOAN_DEFAULTED | LOAN_CANCELLED | WALLET_TX | MANUAL_REFRESH
+  modelVersion       String   @default("lgbm-v1.0")
+  createdAt          DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

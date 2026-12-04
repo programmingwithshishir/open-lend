@@ -68,14 +68,39 @@ export const repayLoan = (loanId, data) =>
     body: JSON.stringify(data),
   });
 
+export const cancelLoan = (loanId, borrowerId) =>
+  request(`/loans/${loanId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ borrowerId }),
+  });
+
+export const rejectNegotiation = (loanId, negId, borrowerId) =>
+  request(`/loans/${loanId}/negotiations/${negId}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ borrowerId }),
+  });
+
 export const getAgreementDownloadUrl = (loanId) =>
   `${API_BASE}/loans/${loanId}/agreement`;
 
-// ── Balance ────────────────────────────────────────────────────────────────
+// ── Balance & Credit Score ─────────────────────────────────────────────────
 export const updateBalance = (userId, amount, action) =>
   request(`/users/${userId}/balance`, {
     method: 'POST',
     body: JSON.stringify({ amount, action }),
+  });
+
+export const getCreditScore = (userId) => request(`/users/${userId}/credit-score`);
+
+export const recalculateCreditScore = (userId) =>
+  request(`/users/${userId}/credit-score/recalculate`, {
+    method: 'POST',
+  });
+
+export const simulateCreditScore = (userId, data) =>
+  request(`/users/${userId}/credit-score/simulate`, {
+    method: 'POST',
+    body: JSON.stringify(data),
   });
 
 // ── System Status ──────────────────────────────────────────────────────────

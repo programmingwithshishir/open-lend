@@ -1,7 +1,29 @@
 import prisma from "../db/prisma.js";
 import { generateAndHashPdf, getAgreementPath } from "../services/pdfService.js";
 import { anchorAgreementOnChain } from "../services/blockchainService.js";
+import {
+  autoDetectOverdueLoans,
+  recalculateCreditScore,
+} from "../services/creditScoringService.js";
 import fs from "fs";
+
+const BORROWER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  walletAddress: true,
+  creditScore: {
+    select: {
+      score: true,
+      riskTier: true,
+      confidence: true,
+      defaultProbability: true,
+      topFactors: true,
+      modelVersion: true,
+      calculatedAt: true,
+    },
+  },
+};
 
 // ── POST /api/loans ────────────────────────────────────────────────────────
 export async function createLoan(req, res) {
@@ -40,21 +62,35 @@ export async function createLoan(req, res) {
       });
     }
 
-    const loan = await prisma.loanRequest.create({
-      data: {
-        borrowerId,
-        amount: numAmount,
-        interestRate: numInterest,
-        tenureDays: numTenure,
-        purpose: purpose?.trim() || null,
-        status: "OPEN",
-      },
-      include: {
-        borrower: {
-          select: { id: true, name: true, email: true, walletAddress: true },
+    const [loan] = await prisma.$transaction([
+      prisma.loanRequest.create({
+        data: {
+          borrowerId,
+          amount: numAmount,
+          interestRate: numInterest,
+          tenureDays: numTenure,
+          purpose: purpose?.trim() || null,
+          status: "OPEN",
         },
-      },
-    });
+        include: {
+          borrower: {
+            select: BORROWER_SELECT,
+          },
+        },
+      }),
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: borrowerId,
+          eventType: "LOAN_CREATED",
+          metadata: { amount: numAmount, interestRate: numInterest, tenureDays: numTenure },
+        },
+      }),
+    ]);
+
+    // Update borrower credit score to reflect new leverage/request velocity
+    await recalculateCreditScore(borrowerId, "LOAN_CREATED").catch((e) =>
+      console.warn("[createLoan] Credit score recalc skipped:", e.message)
+    );
 
     res.status(201).json(loan);
   } catch (err) {
@@ -66,6 +102,10 @@ export async function createLoan(req, res) {
 // ── GET /api/loans ─────────────────────────────────────────────────────────
 export async function listLoans(req, res) {
   try {
+    await autoDetectOverdueLoans().catch((e) =>
+      console.warn("[listLoans] Overdue check skipped:", e.message)
+    );
+
     const { status } = req.query;
 
     let whereClause = { status: { in: ["OPEN", "NEGOTIATING"] } };
@@ -80,7 +120,7 @@ export async function listLoans(req, res) {
       where: whereClause,
       include: {
         borrower: {
-          select: { id: true, name: true, email: true, walletAddress: true },
+          select: BORROWER_SELECT,
         },
         lender: {
           select: { id: true, name: true, email: true, walletAddress: true },
@@ -107,7 +147,7 @@ export async function getLoanById(req, res) {
       where: { id },
       include: {
         borrower: {
-          select: { id: true, name: true, email: true, walletAddress: true, balance: true },
+          select: { ...BORROWER_SELECT, balance: true },
         },
         lender: {
           select: { id: true, name: true, email: true, walletAddress: true, balance: true },
@@ -284,15 +324,22 @@ export async function finalizeLoan(req, res) {
 
     // Anchor on EVM blockchain via relayer
     const chainResult = await anchorAgreementOnChain(nextOnChainId, pdfHash);
+    const now = new Date();
+    const dueDate = new Date(now.getTime() + negotiation.proposedTenureDays * 86400000);
 
-    // Atomic database update: transfer funds, mark negotiation accepted, update loan
-    const [, , , updatedLoan] = await prisma.$transaction([
-      // 1. Mark counter-offer accepted
+    // Atomic database update: transfer funds, mark negotiation accepted, log wallet ledger, update loan
+    const [, , , , , , , updatedLoan] = await prisma.$transaction([
+      // 1. Mark chosen counter-offer accepted
       prisma.negotiation.update({
         where: { id: negotiationId },
-        data: { isAcceptedByBorrower: true },
+        data: { isAcceptedByBorrower: true, status: "ACCEPTED", respondedAt: now },
       }),
-      // 2. Disburse principal from lender to borrower
+      // 2. Mark other pending counter-offers as rejected
+      prisma.negotiation.updateMany({
+        where: { loanRequestId: id, id: { not: negotiationId }, status: "PENDING" },
+        data: { status: "REJECTED", respondedAt: now },
+      }),
+      // 3. Disburse principal from lender to borrower
       prisma.user.update({
         where: { id: negotiation.lenderId },
         data: { balance: { decrement: loan.amount } },
@@ -301,7 +348,43 @@ export async function finalizeLoan(req, res) {
         where: { id: loan.borrowerId },
         data: { balance: { increment: loan.amount } },
       }),
-      // 3. Mark loan as FINALIZED with on-chain anchor details
+      // 4. Ledger entries for lender & borrower
+      prisma.walletTransaction.create({
+        data: {
+          userId: negotiation.lenderId,
+          loanRequestId: id,
+          type: "DISBURSEMENT",
+          amount: loan.amount,
+          balanceBefore: lender.balance,
+          balanceAfter: lender.balance - loan.amount,
+          note: `Funded loan #${nextOnChainId} for ${loan.borrower.name}`,
+        },
+      }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: loan.borrowerId,
+          loanRequestId: id,
+          type: "DISBURSEMENT",
+          amount: loan.amount,
+          balanceBefore: loan.borrower.balance,
+          balanceAfter: loan.borrower.balance + loan.amount,
+          note: `Disbursed loan #${nextOnChainId} from ${lender.name}`,
+        },
+      }),
+      // 5. Behavioral event
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: loan.borrowerId,
+          eventType: "OFFER_ACCEPTED",
+          metadata: {
+            loanRequestId: id,
+            negotiationId,
+            agreedInterestRate: negotiation.proposedInterestRate,
+            agreedTenureDays: negotiation.proposedTenureDays,
+          },
+        },
+      }),
+      // 6. Mark loan as FINALIZED with timestamps and on-chain anchor details
       prisma.loanRequest.update({
         where: { id },
         data: {
@@ -312,6 +395,8 @@ export async function finalizeLoan(req, res) {
           onChainLoanId: nextOnChainId,
           pdfHash,
           pdfPath,
+          finalizedAt: now,
+          dueDate,
         },
         include: {
           borrower: { select: { id: true, name: true, email: true, balance: true } },
@@ -320,12 +405,20 @@ export async function finalizeLoan(req, res) {
       }),
     ]);
 
+    const creditScore = await recalculateCreditScore(loan.borrowerId, "LOAN_FINALIZED").catch(
+      (e) => {
+        console.warn("[finalizeLoan] Credit score recalc skipped:", e.message);
+        return null;
+      }
+    );
+
     res.json({
       ...updatedLoan,
       pdfHash,
       onChainLoanId: nextOnChainId,
       pdfDownloadUrl: `/api/loans/${id}/agreement`,
       blockchain: chainResult,
+      borrowerCreditScore: creditScore,
     });
   } catch (err) {
     console.error("[finalizeLoan error]:", err);
@@ -383,8 +476,16 @@ export async function repayLoan(req, res) {
       });
     }
 
-    // Atomic transaction: Transfer repayment (borrower → lender) and mark REPAID
-    const [, , updatedLoan] = await prisma.$transaction([
+    const now = new Date();
+    const dueRef =
+      loan.dueDate ||
+      (loan.finalizedAt
+        ? new Date(loan.finalizedAt.getTime() + loan.tenureDays * 86400000)
+        : new Date(loan.createdAt.getTime() + loan.tenureDays * 86400000));
+    const daysDelta = Number(((now.getTime() - dueRef.getTime()) / 86400000).toFixed(2));
+
+    // Atomic transaction: Transfer repayment (borrower → lender), log wallet ledger & event, and mark REPAID
+    const [, , , , , updatedLoan] = await prisma.$transaction([
       prisma.user.update({
         where: { id: loan.borrowerId },
         data: { balance: { decrement: totalRepayment } },
@@ -393,9 +494,43 @@ export async function repayLoan(req, res) {
         where: { id: loan.lenderId },
         data: { balance: { increment: totalRepayment } },
       }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: loan.borrowerId,
+          loanRequestId: id,
+          type: "REPAYMENT",
+          amount: totalRepayment,
+          balanceBefore: borrower.balance,
+          balanceAfter: borrower.balance - totalRepayment,
+          note: `Repaid loan #${loan.onChainLoanId || id.slice(0, 8)} (${daysDelta <= 0 ? "early/on-time" : "late"})`,
+        },
+      }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: loan.lenderId,
+          loanRequestId: id,
+          type: "REPAYMENT",
+          amount: totalRepayment,
+          balanceBefore: loan.lender.balance,
+          balanceAfter: loan.lender.balance + totalRepayment,
+          note: `Received repayment for loan #${loan.onChainLoanId || id.slice(0, 8)}`,
+        },
+      }),
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: loan.borrowerId,
+          eventType: "LOAN_REPAID",
+          metadata: {
+            loanRequestId: id,
+            totalRepaid: totalRepayment,
+            daysDeltaFromDue: daysDelta,
+            onTime: daysDelta <= 1.0,
+          },
+        },
+      }),
       prisma.loanRequest.update({
         where: { id },
-        data: { status: "REPAID" },
+        data: { status: "REPAID", repaidAt: now },
         include: {
           borrower: { select: { id: true, name: true, email: true, balance: true } },
           lender: { select: { id: true, name: true, email: true, balance: true } },
@@ -403,15 +538,135 @@ export async function repayLoan(req, res) {
       }),
     ]);
 
+    const creditScore = await recalculateCreditScore(loan.borrowerId, "LOAN_REPAID").catch(
+      (e) => {
+        console.warn("[repayLoan] Credit score recalc skipped:", e.message);
+        return null;
+      }
+    );
+
     res.json({
       message: "Loan repaid successfully!",
       totalRepaid: totalRepayment,
       interestAmount: Math.round(interest * 100) / 100,
       loan: updatedLoan,
+      creditScore,
     });
   } catch (err) {
     console.error("[repayLoan error]:", err);
     res.status(500).json({ error: "Failed to process loan repayment: " + err.message });
+  }
+}
+
+// ── POST /api/loans/:id/cancel ────────────────────────────────────────────
+export async function cancelLoan(req, res) {
+  try {
+    const { id } = req.params;
+    const { borrowerId } = req.body;
+
+    if (!borrowerId) {
+      return res.status(400).json({ error: "borrowerId is required to cancel loan" });
+    }
+
+    const loan = await prisma.loanRequest.findUnique({ where: { id } });
+    if (!loan) {
+      return res.status(404).json({ error: "Loan request not found" });
+    }
+
+    if (loan.borrowerId !== borrowerId) {
+      return res.status(403).json({ error: "Only the borrower can cancel this request" });
+    }
+
+    if (loan.status !== "OPEN" && loan.status !== "NEGOTIATING") {
+      return res.status(400).json({
+        error: `Only OPEN or NEGOTIATING loans can be cancelled (current status: ${loan.status})`,
+      });
+    }
+
+    const now = new Date();
+    const [updatedLoan] = await prisma.$transaction([
+      prisma.loanRequest.update({
+        where: { id },
+        data: { status: "CANCELLED", cancelledAt: now },
+      }),
+      prisma.negotiation.updateMany({
+        where: { loanRequestId: id, status: "PENDING" },
+        data: { status: "EXPIRED", respondedAt: now },
+      }),
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: borrowerId,
+          eventType: "LOAN_CANCELLED",
+          metadata: { loanRequestId: id, amount: loan.amount },
+        },
+      }),
+    ]);
+
+    const creditScore = await recalculateCreditScore(borrowerId, "LOAN_CANCELLED").catch(
+      () => null
+    );
+
+    res.json({
+      message: "Loan request cancelled",
+      loan: updatedLoan,
+      creditScore,
+    });
+  } catch (err) {
+    console.error("[cancelLoan error]:", err);
+    res.status(500).json({ error: "Failed to cancel loan request" });
+  }
+}
+
+// ── POST /api/loans/:id/negotiations/:negId/reject ────────────────────────
+export async function rejectNegotiation(req, res) {
+  try {
+    const { id, negId } = req.params;
+    const { borrowerId } = req.body;
+
+    if (!borrowerId) {
+      return res.status(400).json({ error: "borrowerId is required" });
+    }
+
+    const loan = await prisma.loanRequest.findUnique({ where: { id } });
+    if (!loan) return res.status(404).json({ error: "Loan not found" });
+    if (loan.borrowerId !== borrowerId) {
+      return res.status(403).json({ error: "Only the borrower can reject offers on this loan" });
+    }
+
+    const negotiation = await prisma.negotiation.findUnique({ where: { id: negId } });
+    if (!negotiation || negotiation.loanRequestId !== id) {
+      return res.status(404).json({ error: "Negotiation offer not found" });
+    }
+    if (negotiation.status !== "PENDING") {
+      return res.status(400).json({ error: `Offer is already ${negotiation.status.toLowerCase()}` });
+    }
+
+    const now = new Date();
+    const [updated] = await prisma.$transaction([
+      prisma.negotiation.update({
+        where: { id: negId },
+        data: { status: "REJECTED", respondedAt: now },
+      }),
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: borrowerId,
+          eventType: "OFFER_REJECTED",
+          metadata: {
+            loanRequestId: id,
+            negotiationId: negId,
+            proposedInterestRate: negotiation.proposedInterestRate,
+            proposedTenureDays: negotiation.proposedTenureDays,
+          },
+        },
+      }),
+    ]);
+
+    await recalculateCreditScore(borrowerId, "OFFER_REJECTED").catch(() => null);
+
+    res.json({ message: "Counter-offer declined", negotiation: updated });
+  } catch (err) {
+    console.error("[rejectNegotiation error]:", err);
+    res.status(500).json({ error: "Failed to reject counter-offer" });
   }
 }
 

@@ -9,6 +9,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
+import CreditScoreBadge from './CreditScoreBadge';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency, calculateInterest } from '../utils/format';
 
@@ -55,9 +56,12 @@ export default function LoanCard({ loan }) {
             {loan.borrower?.name?.charAt(0)?.toUpperCase() || 'B'}
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate">
-              {loan.borrower?.name || 'Anonymous'}
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-semibold text-white truncate">
+                {loan.borrower?.name || 'Anonymous'}
+              </p>
+              <CreditScoreBadge creditScore={loan.borrower?.creditScore} showTier={false} />
+            </div>
             <p className="text-[10px] text-slate-600 font-mono">#{loan.id.slice(0, 8)}</p>
           </div>
         </div>

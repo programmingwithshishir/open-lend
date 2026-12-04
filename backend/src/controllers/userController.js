@@ -1,5 +1,9 @@
 import prisma from "../db/prisma.js";
 import { resetAndSeedDatabase } from "../db/resetAndSeed.js";
+import {
+  recalculateCreditScore,
+  simulateProspectiveScore,
+} from "../services/creditScoringService.js";
 
 // ── GET /api/users ─────────────────────────────────────────────────────────
 export async function listUsers(req, res) {
@@ -12,7 +16,17 @@ export async function listUsers(req, res) {
         role: true,
         balance: true,
         walletAddress: true,
+        lastLoginAt: true,
         createdAt: true,
+        creditScore: {
+          select: {
+            score: true,
+            riskTier: true,
+            confidence: true,
+            defaultProbability: true,
+            calculatedAt: true,
+          },
+        },
         _count: {
           select: {
             requestedLoans: true,
@@ -48,7 +62,14 @@ export async function getUserById(req, res) {
         },
         fundedLoans: {
           include: {
-            borrower: { select: { id: true, name: true, email: true } },
+            borrower: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                creditScore: { select: { score: true, riskTier: true } },
+              },
+            },
           },
           orderBy: { createdAt: "desc" },
         },
@@ -60,11 +81,35 @@ export async function getUserById(req, res) {
           },
           orderBy: { createdAt: "desc" },
         },
+        walletTransactions: {
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
+        creditScore: true,
+        creditScoreHistory: {
+          orderBy: { createdAt: "asc" },
+          take: 20,
+        },
       },
     });
 
     if (!user) {
       return res.status(404).json({ error: "User not found" });
+    }
+
+    // Lazily initialize a borrower's credit score if missing
+    if (!user.creditScore && (user.role === "BORROWER" || user.role === "ADMIN")) {
+      try {
+        const computed = await recalculateCreditScore(user.id, "INITIAL");
+        user.creditScore = computed;
+        user.creditScoreHistory = await prisma.creditScoreHistory.findMany({
+          where: { userId: user.id },
+          orderBy: { createdAt: "asc" },
+          take: 20,
+        });
+      } catch (scoreErr) {
+        console.warn("[getUserById] Lazy score init failed:", scoreErr.message);
+      }
     }
 
     res.json(user);
@@ -106,6 +151,20 @@ export async function login(req, res) {
     if (password && user.password !== password) {
       return res.status(401).json({ error: "Invalid password" });
     }
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+      }),
+      prisma.userBehaviorEvent.create({
+        data: {
+          userId: user.id,
+          eventType: "LOGIN",
+          metadata: { role: user.role },
+        },
+      }),
+    ]);
 
     res.json({
       message: "Login successful",
@@ -157,8 +216,23 @@ export async function register(req, res) {
         role: normalizedRole,
         balance: 10000.0,
         walletAddress: walletAddress ? walletAddress.toLowerCase().trim() : null,
+        lastLoginAt: new Date(),
       },
     });
+
+    await prisma.userBehaviorEvent.create({
+      data: {
+        userId: user.id,
+        eventType: "LOGIN",
+        metadata: { source: "register", role: normalizedRole },
+      },
+    });
+
+    if (normalizedRole === "BORROWER" || normalizedRole === "ADMIN") {
+      await recalculateCreditScore(user.id, "INITIAL").catch((e) =>
+        console.warn("[register] Initial credit score failed:", e.message)
+      );
+    }
 
     res.status(201).json({
       message: "User registered successfully",
@@ -193,6 +267,7 @@ export async function updateBalance(req, res) {
       return res.status(404).json({ error: "User not found" });
     }
 
+    const txType = action === "withdraw" ? "WITHDRAWAL" : "DEPOSIT";
     const newBalance =
       action === "withdraw" ? user.balance - numAmount : user.balance + numAmount;
 
@@ -200,15 +275,95 @@ export async function updateBalance(req, res) {
       return res.status(400).json({ error: "Insufficient balance" });
     }
 
-    const updated = await prisma.user.update({
-      where: { id },
-      data: { balance: newBalance },
-    });
+    const [updated] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id },
+        data: { balance: newBalance },
+      }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: id,
+          type: txType,
+          amount: numAmount,
+          balanceBefore: user.balance,
+          balanceAfter: newBalance,
+          note: txType === "DEPOSIT" ? "In-app wallet deposit" : "In-app wallet withdrawal",
+        },
+      }),
+    ]);
 
-    res.json({ message: "Balance updated successfully", balance: updated.balance });
+    let creditScore = null;
+    if (user.role === "BORROWER" || user.role === "ADMIN") {
+      creditScore = await recalculateCreditScore(id, "WALLET_TX").catch(() => null);
+    }
+
+    res.json({
+      message: "Balance updated successfully",
+      balance: updated.balance,
+      creditScore,
+    });
   } catch (err) {
     console.error("[updateBalance error]:", err);
     res.status(500).json({ error: "Failed to update balance" });
+  }
+}
+
+// ── GET /api/users/:id/credit-score ────────────────────────────────────────
+export async function getCreditScore(req, res) {
+  try {
+    const { id } = req.params;
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    let creditScore = await prisma.creditScore.findUnique({ where: { userId: id } });
+    if (!creditScore) {
+      creditScore = await recalculateCreditScore(id, "INITIAL");
+    }
+
+    const history = await prisma.creditScoreHistory.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: "asc" },
+      take: 30,
+    });
+
+    res.json({ creditScore, history });
+  } catch (err) {
+    console.error("[getCreditScore error]:", err);
+    res.status(500).json({ error: "Failed to fetch credit score" });
+  }
+}
+
+// ── POST /api/users/:id/credit-score/recalculate ───────────────────────────
+export async function refreshCreditScore(req, res) {
+  try {
+    const { id } = req.params;
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const creditScore = await recalculateCreditScore(id, "MANUAL_REFRESH");
+    const history = await prisma.creditScoreHistory.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: "asc" },
+      take: 30,
+    });
+
+    res.json({ creditScore, history });
+  } catch (err) {
+    console.error("[refreshCreditScore error]:", err);
+    res.status(500).json({ error: "Failed to recalculate credit score" });
+  }
+}
+
+// ── POST /api/users/:id/credit-score/simulate ──────────────────────────────
+export async function simulateCreditScore(req, res) {
+  try {
+    const { id } = req.params;
+    const { amount, purpose } = req.body;
+    const result = await simulateProspectiveScore(id, { amount, purpose });
+    res.json(result);
+  } catch (err) {
+    console.error("[simulateCreditScore error]:", err);
+    res.status(500).json({ error: "Failed to simulate credit score" });
   }
 }
 

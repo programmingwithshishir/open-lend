@@ -1,0 +1,11 @@
+{
+  "name": "open-lend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OpenLend P2P Microloan Platform unified workspace scripts",
+  "scripts": {
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start-openlend.ps1",
+    "start:seed": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start-openlend.ps1 -Seed",
+    "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start-openlend.ps1 -Stop"
+  }
+}

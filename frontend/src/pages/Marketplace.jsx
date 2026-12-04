@@ -90,6 +90,9 @@ export default function Marketplace() {
         if (sortBy === 'newest') {
           return new Date(b.createdAt) - new Date(a.createdAt);
         }
+        if (sortBy === 'score_desc') {
+          return (b.borrower?.creditScore?.score || 0) - (a.borrower?.creditScore?.score || 0);
+        }
         if (sortBy === 'amount_desc') {
           return b.amount - a.amount;
         }
@@ -215,6 +218,7 @@ export default function Marketplace() {
             className="input py-2 text-xs w-auto bg-slate-900 border-slate-800"
           >
             <option value="newest">Newest</option>
+            <option value="score_desc">Highest Credit Score</option>
             <option value="amount_desc">Amount ↓</option>
             <option value="amount_asc">Amount ↑</option>
             <option value="rate_asc">Lowest APR</option>

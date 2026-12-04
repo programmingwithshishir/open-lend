@@ -21,6 +21,12 @@ router.post("/:id/finalize", loanController.finalizeLoan);
 // POST /api/loans/:id/repay     — Repay a finalized loan with interest
 router.post("/:id/repay", loanController.repayLoan);
 
+// POST /api/loans/:id/cancel    — Cancel an open/negotiating loan request
+router.post("/:id/cancel", loanController.cancelLoan);
+
+// POST /api/loans/:id/negotiations/:negId/reject — Reject a counter-proposal
+router.post("/:id/negotiations/:negId/reject", loanController.rejectNegotiation);
+
 // GET  /api/loans/:id/agreement — Download the official loan agreement PDF
 router.get("/:id/agreement", loanController.downloadAgreementPdf);
 

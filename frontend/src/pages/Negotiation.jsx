@@ -20,12 +20,16 @@ import {
   RefreshCw,
   Loader2,
   ArrowRight,
+  X,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchLoanById,
   submitNegotiation,
   finalizeLoan,
+  cancelLoan,
+  rejectNegotiation,
   getAgreementDownloadUrl,
 } from '../services/api';
 import {
@@ -36,6 +40,7 @@ import {
   truncateHash,
 } from '../utils/format';
 import StatusBadge from '../components/StatusBadge';
+import CreditScoreBadge from '../components/CreditScoreBadge';
 import EmptyState from '../components/EmptyState';
 import RepayModal from '../components/RepayModal';
 
@@ -56,8 +61,10 @@ export default function Negotiation() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
-  // Finalize state
+  // Finalize / Cancel / Reject state
   const [finalizingId, setFinalizingId] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
 
   // Repay Modal
   const [showRepayModal, setShowRepayModal] = useState(false);
@@ -152,6 +159,35 @@ export default function Negotiation() {
     }
   };
 
+  const handleRejectOffer = async (neg) => {
+    if (!user || user.id !== loan.borrowerId) return;
+    setRejectingId(neg.id);
+    try {
+      await rejectNegotiation(id, neg.id, user.id);
+      await loadLoan();
+    } catch (err) {
+      alert(`Failed to decline offer: ${err.message}`);
+    } finally {
+      setRejectingId(null);
+    }
+  };
+
+  const handleCancelLoan = async () => {
+    if (!user || user.id !== loan.borrowerId) return;
+    if (!confirm('Cancel this loan request? Note that frequent cancellations may affect your AI credit score.')) {
+      return;
+    }
+    setCancelling(true);
+    try {
+      await cancelLoan(id, user.id);
+      await loadLoan();
+    } catch (err) {
+      alert(`Failed to cancel request: ${err.message}`);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const copyHash = () => {
     if (!loan?.pdfHash) return;
     navigator.clipboard.writeText(loan.pdfHash);
@@ -222,12 +258,15 @@ export default function Negotiation() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
               {loan.purpose || 'Peer-to-Peer Microloan Request'}
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Created {formatDateTime(loan.createdAt)} by{' '}
-              <span className="text-white font-semibold">
-                {loan.borrower?.name || 'Anonymous Borrower'}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-1.5">
+              <span>
+                Created {formatDateTime(loan.createdAt)} by{' '}
+                <span className="text-white font-semibold">
+                  {loan.borrower?.name || 'Anonymous Borrower'}
+                </span>
               </span>
-            </p>
+              <CreditScoreBadge creditScore={loan.borrower?.creditScore} size="sm" />
+            </div>
           </div>
 
           {/* Quick status callout for Finalized loans */}
@@ -424,10 +463,19 @@ export default function Negotiation() {
                         </div>
                       </div>
 
-                      {isAccepted ? (
+                      {isAccepted || neg.status === 'ACCEPTED' ? (
                         <span className="badge bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
                           Accepted Deal
+                        </span>
+                      ) : neg.status === 'REJECTED' ? (
+                        <span className="badge bg-rose-500/10 text-rose-300 border-rose-500/30">
+                          <X className="w-3.5 h-3.5 text-rose-400" />
+                          Declined
+                        </span>
+                      ) : neg.status === 'EXPIRED' ? (
+                        <span className="badge bg-slate-800 text-slate-500 border-slate-700">
+                          Expired
                         </span>
                       ) : (
                         <span className="badge bg-slate-800 text-slate-400 border-slate-700">
@@ -484,25 +532,40 @@ export default function Negotiation() {
                       </div>
                     </div>
 
-                    {/* Borrower Accept Button */}
-                    {isBorrower && !isAccepted && isOpenOrNegotiating && (
-                      <button
-                        onClick={() => handleAcceptOffer(neg)}
-                        disabled={finalizingId === neg.id}
-                        className="btn-success w-full py-2.5 text-xs flex items-center justify-center gap-2"
-                      >
-                        {finalizingId === neg.id ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            Anchoring Agreement to Blockchain…
-                          </>
-                        ) : (
-                          <>
-                            <Check className="w-4 h-4" />
-                            Accept Offer &amp; Finalize Deal
-                          </>
-                        )}
-                      </button>
+                    {/* Borrower Accept / Decline Buttons */}
+                    {isBorrower && !isAccepted && neg.status === 'PENDING' && isOpenOrNegotiating && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleAcceptOffer(neg)}
+                          disabled={finalizingId === neg.id || rejectingId === neg.id}
+                          className="btn-success flex-1 py-2.5 text-xs flex items-center justify-center gap-2"
+                        >
+                          {finalizingId === neg.id ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              Anchoring Agreement to Blockchain…
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-4 h-4" />
+                              Accept Offer &amp; Finalize Deal
+                            </>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => handleRejectOffer(neg)}
+                          disabled={finalizingId === neg.id || rejectingId === neg.id}
+                          className="btn-secondary px-3.5 py-2.5 text-xs text-rose-300 hover:text-rose-200 border-rose-500/20 flex items-center gap-1"
+                          title="Decline counter-offer"
+                        >
+                          {rejectingId === neg.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
+                          Decline
+                        </button>
+                      </div>
                     )}
                   </div>
                 );
@@ -512,7 +575,57 @@ export default function Negotiation() {
         </div>
 
         {/* Right Column: Make Counter-Offer or Context Card */}
-        <div>
+        <div className="space-y-4">
+          {loan.borrower?.creditScore && !isBorrower && (
+            <div className="card space-y-3 border-slate-800 bg-slate-900/60">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                  Borrower AI Credit Profile
+                </span>
+                <CreditScoreBadge creditScore={loan.borrower.creditScore} size="sm" />
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/80">
+                <div>
+                  <span className="text-slate-500 block">Est. Default Risk</span>
+                  <span className="font-mono font-bold text-slate-200">
+                    {((loan.borrower.creditScore.defaultProbability || 0) * 100).toFixed(1)}%
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Data Confidence</span>
+                  <span className="font-mono font-bold text-slate-200">
+                    {loan.borrower.creditScore.confidence || 'MEDIUM'}
+                  </span>
+                </div>
+              </div>
+              {Array.isArray(loan.borrower.creditScore.topFactors) &&
+                loan.borrower.creditScore.topFactors.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
+                      Key Behavioral Signals
+                    </span>
+                    {loan.borrower.creditScore.topFactors.slice(0, 3).map((f, i) => (
+                      <div key={i} className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-300 truncate pr-2">{f.label}</span>
+                        <span
+                          className={`font-mono font-bold shrink-0 ${
+                            f.direction === 'POSITIVE'
+                              ? 'text-emerald-400'
+                              : f.direction === 'NEGATIVE'
+                              ? 'text-rose-400'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {f.impactPoints > 0 ? `+${f.impactPoints}` : f.impactPoints || 'Prior'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          )}
+
           {isOpenOrNegotiating && user && (user.role === 'LENDER' || user.role === 'ADMIN') && !isBorrower ? (
             <div className="card sticky top-24 space-y-4 border-indigo-500/30">
               <div className="pb-3 border-b border-slate-800">
@@ -623,6 +736,15 @@ export default function Negotiation() {
                 Accepting an offer will disburse the loan principal directly to your wallet
                 and generate the official smart contract agreement.
               </p>
+              <button
+                type="button"
+                onClick={handleCancelLoan}
+                disabled={cancelling}
+                className="btn-secondary w-full py-2 text-xs text-rose-300 hover:text-rose-200 border-rose-500/20 flex items-center justify-center gap-1.5"
+              >
+                {cancelling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+                Cancel Loan Request
+              </button>
             </div>
           ) : !user ? (
             <div className="card text-center py-8 space-y-3">

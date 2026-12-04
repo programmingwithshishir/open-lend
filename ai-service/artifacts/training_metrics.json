@@ -1,0 +1,23 @@
+{
+  "modelVersion": "lgbm-behavioral-v1.0",
+  "datasetRows": 12791,
+  "uniqueUsers": 3500,
+  "defaultRate": 0.2051,
+  "logisticBaseline": {
+    "rocAuc": 0.9431,
+    "prAuc": 0.8551,
+    "brierScore": 0.0924,
+    "ksStatistic": 0.7416
+  },
+  "lightgbmCalibrated": {
+    "rocAuc": 0.9418,
+    "prAuc": 0.8516,
+    "brierScore": 0.0678,
+    "ksStatistic": 0.7454
+  },
+  "sampleScores": {
+    "testMeanScore": 693.8,
+    "nonDefaultMeanScore": 760.8,
+    "defaultMeanScore": 428.7
+  }
+}
